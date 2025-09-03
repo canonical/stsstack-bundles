@@ -6,6 +6,8 @@ User Documentation
    :maxdepth: 2
 
    prerequisites
+   usage
+   generate-bundle.sh<generate-bundle>
    openstack/index
    kubernetes/index
    ceph/index
