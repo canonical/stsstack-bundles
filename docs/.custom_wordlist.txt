@@ -43,6 +43,7 @@ neutronclient
 oidc
 openidc
 OpenIDC
+openrc
 openstack
 openstackclient
 openstackclients
@@ -65,6 +66,8 @@ STSStack
 subproject
 subprojects
 sudo
+sunbeam
+Sunbeam
 SVG
 TBD
 tex

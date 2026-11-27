@@ -7,6 +7,7 @@ User Documentation
 
    prerequisites
    openstack/index
+   sunbeam/index
    kubernetes/index
    ceph/index
    osm/index
@@ -52,3 +53,11 @@ User Documentation
       :link-type: doc
 
       **OSM** - how to deploy OSM
+
+.. grid:: 1 1 2 2
+
+   .. grid-item-card:: Sunbeam
+      :link: sunbeam/index
+      :link-type: doc
+
+      **Sunbeam** - how to deploy Sunbeam (Canonical OpenStack)

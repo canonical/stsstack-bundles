@@ -1,0 +1,41 @@
+#!/bin/bash
+# Global variables are first defined in 00setup and module
+# dependencies are defined in 01import-config-defaults
+#
+# All overlay/bundle variables (MOD_PARAMS) defaults must go into
+# the <module>/module_defaults file.
+
+# Sunbeam 2024.1+ targets Ubuntu 24.04 (noble) by default.
+if ! has_series ${CACHED_STDIN[@]}; then
+    series=noble
+fi
+
+# Skip processing input if it includes exclusive passthrough options
+! has_excl_passthrough_opt && \
+while (($# > 0)); do
+    case "$1" in
+        --num-units)  #__OPT__type:<int> (default=1)
+            MOD_PARAMS[__NUM_SUNBEAM_UNITS__]=$2
+            shift
+            ;;
+        --constraints)  #__OPT__type:<str> (default="cores=4 mem=16G root-disk=100G")
+            MOD_PARAMS[__SUNBEAM_NODE_CONSTRAINTS__]="$2"
+            shift
+            ;;
+        --channel)  #__OPT__type:<str> (default="2024.1/stable")
+            MOD_PARAMS[__SUNBEAM_CHANNEL__]="$2"
+            shift
+            ;;
+        *)
+            echo "ERROR: invalid input '$1'"
+            _usage
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+target=$series
+[ -z "$pocket" ] || target=${target}-$pocket
+target=${target}:${MOD_PARAMS[__SUNBEAM_CHANNEL__]}
+MOD_PASSTHROUGH_OPTS+=( --release-name $target )

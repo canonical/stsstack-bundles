@@ -1,0 +1,6 @@
+series: __SERIES__
+applications:
+  sunbeam:
+    charm: __CHARM_STORE____CHARM_CS_NS____CHARM_CH_PREFIX__ubuntu
+    num_units: __NUM_SUNBEAM_UNITS__
+    constraints: __SUNBEAM_NODE_CONSTRAINTS__
