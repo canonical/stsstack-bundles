@@ -1,0 +1,131 @@
+#!/bin/bash -eu
+
+SUNBEAM_CHANNEL="2024.1/stable"
+SUNBEAM_ROLE="control,compute,storage"
+SUNBEAM_MANIFEST=""
+OPENRC_FILE="demo-openrc"
+SKIP_CONFIGURE=false
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [OPTIONS]
+
+Install the openstack snap on deployed sunbeam unit(s) and bootstrap a Sunbeam
+cluster.
+
+Options:
+    --channel <channel>   Snap channel for openstack (default: ${SUNBEAM_CHANNEL})
+    --role <roles>        Sunbeam node role(s) (default: ${SUNBEAM_ROLE})
+    --manifest <file>     Path to a Sunbeam manifest YAML file
+    --openrc <file>       Output path for demo openrc (default: ${OPENRC_FILE})
+    --skip-configure      Skip running 'sunbeam configure' after bootstrap
+    -h, --help            Display this help message
+EOF
+}
+
+while (($# > 0)); do
+    case "$1" in
+        --channel)
+            SUNBEAM_CHANNEL="$2"
+            shift
+            ;;
+        --role)
+            SUNBEAM_ROLE="$2"
+            shift
+            ;;
+        --manifest)
+            SUNBEAM_MANIFEST="$2"
+            shift
+            ;;
+        --openrc)
+            OPENRC_FILE="$2"
+            shift
+            ;;
+        --skip-configure)
+            SKIP_CONFIGURE=true
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "ERROR: invalid option '$1'"
+            usage
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+if [ -n "${SUNBEAM_MANIFEST}" ] && [ ! -r "${SUNBEAM_MANIFEST}" ]; then
+    echo "ERROR: manifest file '${SUNBEAM_MANIFEST}' is not readable"
+    exit 1
+fi
+
+juju_major_version=$(juju --version | awk -F. '{print $1}')
+juju_exec_cmd="juju run"
+if [ "${juju_major_version}" -gt 2 ]; then
+    juju_exec_cmd="juju exec"
+fi
+
+run_as_ubuntu() {
+    local unit="$1"
+    local cmd="$2"
+    ${juju_exec_cmd} --unit "${unit}" -- \
+        "sudo --login --user ubuntu -- bash -eu -c '${cmd}'"
+}
+
+readarray -t units < <(juju status --format=yaml | awk '/^      sunbeam\/[0-9]+:/{gsub(":", "", $1); print $1}' | sort -V)
+if [ "${#units[@]}" -eq 0 ]; then
+    echo "ERROR: no sunbeam units found in the current Juju model"
+    exit 1
+fi
+
+primary_unit="${units[0]}"
+echo "INFO: Found ${#units[@]} sunbeam unit(s); primary unit is ${primary_unit}"
+
+for unit in "${units[@]}"; do
+    echo "INFO: Installing openstack snap (${SUNBEAM_CHANNEL}) on ${unit}"
+    ${juju_exec_cmd} --unit "${unit}" -- \
+        "sudo snap install openstack --channel ${SUNBEAM_CHANNEL}"
+
+    echo "INFO: Preparing node ${unit}"
+    if [ "${unit}" = "${primary_unit}" ]; then
+        run_as_ubuntu "${unit}" "sunbeam prepare-node-script --bootstrap | bash -x"
+    else
+        run_as_ubuntu "${unit}" "sunbeam prepare-node-script | bash -x"
+    fi
+done
+
+bootstrap_cmd="sunbeam cluster bootstrap --accept-defaults --role ${SUNBEAM_ROLE}"
+if [ -n "${SUNBEAM_MANIFEST}" ]; then
+    remote_manifest="/home/ubuntu/$(basename "${SUNBEAM_MANIFEST}")"
+    juju scp "${SUNBEAM_MANIFEST}" "${primary_unit}:${remote_manifest}"
+    bootstrap_cmd="${bootstrap_cmd} --manifest ${remote_manifest}"
+fi
+
+echo "INFO: Bootstrapping Sunbeam cluster on ${primary_unit}"
+run_as_ubuntu "${primary_unit}" "${bootstrap_cmd}"
+
+if [ "${#units[@]}" -gt 1 ]; then
+    for unit in "${units[@]:1}"; do
+        fqdn=$(run_as_ubuntu "${unit}" "hostname -f" | tail -n 1 | tr -d '[:space:]')
+        echo "INFO: Adding ${unit} (${fqdn}) to Sunbeam cluster"
+        join_token=$(run_as_ubuntu "${primary_unit}" \
+            "sunbeam cluster add --format value ${fqdn}" | tail -n 1 | tr -d '[:space:]')
+        run_as_ubuntu "${unit}" \
+            "sunbeam cluster join --role ${SUNBEAM_ROLE} ${join_token}"
+    done
+fi
+
+if ! ${SKIP_CONFIGURE}; then
+    echo "INFO: Running sunbeam configure on ${primary_unit}"
+    run_as_ubuntu "${primary_unit}" \
+        "sunbeam configure --accept-defaults --openrc /home/ubuntu/demo-openrc"
+    juju scp "${primary_unit}:/home/ubuntu/demo-openrc" "${OPENRC_FILE}"
+    echo "INFO: Wrote OpenStack credentials to ${OPENRC_FILE}"
+fi
+
+echo "INFO: Sunbeam deployment is ready."
+echo "INFO: SSH into the primary node with: juju ssh ${primary_unit}"
+echo "INFO: Retrieve admin credentials with: juju ssh ${primary_unit} -- sunbeam openrc"
