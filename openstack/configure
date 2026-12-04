@@ -1,4 +1,4 @@
 #!/bin/bash -u
-profile=${1:-prodstack6}
+profile=${1:-prodstack7}
 net_type=${2:-""}
 ./profiles/$profile $net_type
